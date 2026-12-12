@@ -1,4 +1,5 @@
 import { createHash } from "crypto"
+import { redact } from "./guard"
 // Pure helpers for building the AI prompt. No Nest or network here, so they are easy to test.
 import * as path from "path"
 
@@ -231,4 +232,14 @@ export function errorSignature(logs: CapturedLog[], page?: PageContext): string 
     .update(`${first.type}|${clean(first.message)}|${path}`)
     .digest("hex")
     .slice(0, 16)
+}
+
+/**
+ * The no-AI title, description and steps, with secrets and personal data masked (same rules as what
+ * is sent to the model). A log line with a token or an email must never become the report title.
+ */
+export function safeFallback(logs: CapturedLog[], page?: PageContext): { title: string; description: string; steps: string[] } {
+  const clean = (t: string) => redact(t).text
+  const basic = fallbackSummary(logs, page)
+  return { title: clean(fallbackTitle(logs, page)), description: clean(basic.description), steps: basic.steps.map(clean) }
 }

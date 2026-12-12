@@ -119,3 +119,26 @@ test("fallbackSummary builds steps and a description without AI", () => {
   assert.doesNotMatch(out.description, /old/)
   assert.match(fallbackSummary([], {}).description, /No errors/)
 })
+
+test("the no-AI title, description and steps never carry secrets or emails from the logs", () => {
+  const { safeFallback } = require("../dist/ai/context")
+  const t0 = Date.now()
+  const out = safeFallback(
+    [
+      { type: "CLICK", level: "INFO", message: 'Clicked button "Pay now"', timestamp: t0 },
+      {
+        type: "CONSOLE",
+        level: "ERROR",
+        message: "Payment failed for user bob@corp.com, Authorization: Bearer sk-abcdefghijklmnopqrstuvwxyz",
+        timestamp: t0 + 100,
+      },
+      { type: "NETWORK", level: "ERROR", message: "POST https://shop.test/api/pay?token=abc123secret → 500", timestamp: t0 + 200 },
+    ],
+    { url: "https://shop.test/cart", title: "Cart" },
+  )
+  const all = [out.title, out.description, ...out.steps].join("\n")
+  assert.ok(!all.includes("sk-abcdefghijklmnopqrstuvwxyz"), all)
+  assert.ok(!all.includes("bob@corp.com"), all)
+  assert.ok(!all.includes("abc123secret"), all)
+  assert.ok(out.title.startsWith("Payment failed"), out.title)
+})
