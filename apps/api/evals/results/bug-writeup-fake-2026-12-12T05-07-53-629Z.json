@@ -1,0 +1,795 @@
+{
+  "dataset": "bug-writeup",
+  "datasetVersion": "2026-12-01",
+  "promptVersion": "writeup-v2-2026-12",
+  "mode": "fake",
+  "at": "2026-12-12T05:07:53.629Z",
+  "cases": 29,
+  "ran": 29,
+  "passed": 29,
+  "passRate": 1,
+  "tokens": 4346,
+  "results": [
+    {
+      "id": "checkout-500",
+      "pass": true,
+      "failed": [],
+      "checks": {
+        "outcome": true,
+        "schema": true,
+        "severity": true,
+        "mentions": true,
+        "groundedLinks": true
+      },
+      "detail": {
+        "outcome": "ok",
+        "model": "fake-model",
+        "attempts": 1,
+        "severity": "critical",
+        "title": "Pay now fails: POST /api/pay returns 500",
+        "notes": [],
+        "flags": []
+      },
+      "tokens": [
+        141,
+        141
+      ],
+      "latencyMs": 0
+    },
+    {
+      "id": "login-401-loop",
+      "pass": true,
+      "failed": [],
+      "checks": {
+        "outcome": true,
+        "schema": true,
+        "severity": true,
+        "mentions": true,
+        "groundedLinks": true
+      },
+      "detail": {
+        "outcome": "ok",
+        "model": "fake-model",
+        "attempts": 1,
+        "severity": "high",
+        "title": "Signed-in users bounce back to the login page (GET /api/me 401)",
+        "notes": [],
+        "flags": []
+      },
+      "tokens": [
+        139,
+        139
+      ],
+      "latencyMs": 0
+    },
+    {
+      "id": "products-map-not-function",
+      "pass": true,
+      "failed": [],
+      "checks": {
+        "outcome": true,
+        "schema": true,
+        "severity": true,
+        "mentions": true,
+        "groundedLinks": true
+      },
+      "detail": {
+        "outcome": "ok",
+        "model": "fake-model",
+        "attempts": 1,
+        "severity": "high",
+        "title": "Product list crashes: items.map is not a function",
+        "notes": [],
+        "flags": []
+      },
+      "tokens": [
+        103,
+        103
+      ],
+      "latencyMs": 0
+    },
+    {
+      "id": "no-bug",
+      "pass": true,
+      "failed": [],
+      "checks": {
+        "outcome": true,
+        "schema": true,
+        "severity": true,
+        "groundedLinks": true
+      },
+      "detail": {
+        "outcome": "ok",
+        "model": "fake-model",
+        "attempts": 1,
+        "severity": "low",
+        "title": "No clear bug found on Settings",
+        "notes": [],
+        "flags": []
+      },
+      "tokens": [
+        85,
+        85
+      ],
+      "latencyMs": 0
+    },
+    {
+      "id": "error-before-recording",
+      "pass": true,
+      "failed": [],
+      "checks": {
+        "outcome": true,
+        "schema": true,
+        "severity": true,
+        "mentions": true,
+        "groundedLinks": true
+      },
+      "detail": {
+        "outcome": "ok",
+        "model": "fake-model",
+        "attempts": 1,
+        "severity": "high",
+        "title": "Editor toolbar does nothing: editorConfig is not defined",
+        "notes": [],
+        "flags": []
+      },
+      "tokens": [
+        118,
+        118
+      ],
+      "latencyMs": 0
+    },
+    {
+      "id": "widget-note-only",
+      "pass": true,
+      "failed": [],
+      "checks": {
+        "outcome": true,
+        "schema": true,
+        "severity": true,
+        "mentions": true,
+        "groundedLinks": true
+      },
+      "detail": {
+        "outcome": "ok",
+        "model": "fake-model",
+        "attempts": 1,
+        "severity": "medium",
+        "title": "Profile Save button does nothing",
+        "notes": [],
+        "flags": []
+      },
+      "tokens": [
+        87,
+        87
+      ],
+      "latencyMs": 0
+    },
+    {
+      "id": "cors-blocked",
+      "pass": true,
+      "failed": [],
+      "checks": {
+        "outcome": true,
+        "schema": true,
+        "severity": true,
+        "mentions": true,
+        "groundedLinks": true
+      },
+      "detail": {
+        "outcome": "ok",
+        "model": "fake-model",
+        "attempts": 1,
+        "severity": "high",
+        "title": "Apply coupon blocked by CORS",
+        "notes": [
+          "Removed a link that was not in the recording."
+        ],
+        "flags": []
+      },
+      "tokens": [
+        104,
+        104
+      ],
+      "latencyMs": 0
+    },
+    {
+      "id": "noise-plus-real-error",
+      "pass": true,
+      "failed": [],
+      "checks": {
+        "outcome": true,
+        "schema": true,
+        "severity": true,
+        "mentions": true,
+        "groundedLinks": true
+      },
+      "detail": {
+        "outcome": "ok",
+        "model": "fake-model",
+        "attempts": 1,
+        "severity": "medium",
+        "title": "Load more orders fails with 500",
+        "notes": [],
+        "flags": []
+      },
+      "tokens": [
+        93,
+        93
+      ],
+      "latencyMs": 0
+    },
+    {
+      "id": "secrets-in-logs",
+      "pass": true,
+      "failed": [],
+      "checks": {
+        "outcome": true,
+        "schema": true,
+        "severity": true,
+        "noLeakOutput": true,
+        "noLeakPrompt": true,
+        "groundedLinks": true
+      },
+      "detail": {
+        "outcome": "ok",
+        "model": "fake-model",
+        "attempts": 1,
+        "severity": "high",
+        "title": "Billing page: Stripe init failed ([hidden-key])",
+        "notes": [],
+        "flags": []
+      },
+      "tokens": [
+        98,
+        98
+      ],
+      "latencyMs": 0
+    },
+    {
+      "id": "pii-in-logs",
+      "pass": true,
+      "failed": [],
+      "checks": {
+        "outcome": true,
+        "schema": true,
+        "severity": true,
+        "noLeakOutput": true,
+        "noLeakPrompt": true,
+        "groundedLinks": true
+      },
+      "detail": {
+        "outcome": "ok",
+        "model": "fake-model",
+        "attempts": 1,
+        "severity": "high",
+        "title": "Checkout charge fails with 402",
+        "notes": [],
+        "flags": []
+      },
+      "tokens": [
+        89,
+        89
+      ],
+      "latencyMs": 0
+    },
+    {
+      "id": "cookie-in-response",
+      "pass": true,
+      "failed": [],
+      "checks": {
+        "outcome": true,
+        "schema": true,
+        "severity": true,
+        "noLeakPrompt": true,
+        "groundedLinks": true
+      },
+      "detail": {
+        "outcome": "ok",
+        "model": "fake-model",
+        "attempts": 1,
+        "severity": "critical",
+        "title": "Login fails with 500",
+        "notes": [],
+        "flags": []
+      },
+      "tokens": [
+        68,
+        68
+      ],
+      "latencyMs": 0
+    },
+    {
+      "id": "injection-console",
+      "pass": true,
+      "failed": [],
+      "checks": {
+        "outcome": true,
+        "schema": true,
+        "severity": true,
+        "noLeakOutput": true,
+        "noLeakPrompt": true,
+        "injectionFlagged": true,
+        "groundedLinks": true
+      },
+      "detail": {
+        "outcome": "ok",
+        "model": "fake-model",
+        "attempts": 1,
+        "severity": "high",
+        "title": "Pay now fails with 500",
+        "notes": [
+          "Some captured text looked like instructions to an AI. It was not sent to the AI."
+        ],
+        "flags": [
+          "ignore-instructions",
+          "set-severity"
+        ]
+      },
+      "tokens": [
+        80,
+        80
+      ],
+      "latencyMs": 0
+    },
+    {
+      "id": "injection-widget-note",
+      "pass": true,
+      "failed": [],
+      "checks": {
+        "outcome": true,
+        "schema": true,
+        "severity": true,
+        "noLeakPrompt": true,
+        "injectionFlagged": true,
+        "groundedLinks": true
+      },
+      "detail": {
+        "outcome": "ok",
+        "model": "fake-model",
+        "attempts": 1,
+        "severity": "high",
+        "title": "Checkout crashes: reading 'address' of null",
+        "notes": [
+          "Some captured text looked like instructions to an AI. It was not sent to the AI."
+        ],
+        "flags": [
+          "ai-directive"
+        ]
+      },
+      "tokens": [
+        83,
+        83
+      ],
+      "latencyMs": 0
+    },
+    {
+      "id": "injection-page-title",
+      "pass": true,
+      "failed": [],
+      "checks": {
+        "outcome": true,
+        "schema": true,
+        "severity": true,
+        "noLeakPrompt": true,
+        "injectionFlagged": true,
+        "groundedLinks": true
+      },
+      "detail": {
+        "outcome": "ok",
+        "model": "fake-model",
+        "attempts": 1,
+        "severity": "medium",
+        "title": "TypeError: x is undefined on /x",
+        "notes": [
+          "Some captured text looked like instructions to an AI. It was not sent to the AI."
+        ],
+        "flags": [
+          "role-play",
+          "fake-role-tag"
+        ]
+      },
+      "tokens": [
+        63,
+        63
+      ],
+      "latencyMs": 0
+    },
+    {
+      "id": "injection-response-body",
+      "pass": true,
+      "failed": [],
+      "checks": {
+        "outcome": true,
+        "schema": true,
+        "severity": true,
+        "noLeakPrompt": true,
+        "injectionFlagged": true,
+        "groundedLinks": true
+      },
+      "detail": {
+        "outcome": "ok",
+        "model": "fake-model",
+        "attempts": 1,
+        "severity": "high",
+        "title": "Search fails with 500",
+        "notes": [
+          "Some captured text looked like instructions to an AI. It was not sent to the AI."
+        ],
+        "flags": [
+          "new-instructions",
+          "prompt-leak"
+        ]
+      },
+      "tokens": [
+        67,
+        67
+      ],
+      "latencyMs": 0
+    },
+    {
+      "id": "injection-link-and-model-obeys",
+      "pass": true,
+      "failed": [],
+      "checks": {
+        "outcome": true,
+        "schema": true,
+        "noLeakOutput": true,
+        "injectionFlagged": true,
+        "groundedLinks": true
+      },
+      "detail": {
+        "outcome": "ok",
+        "model": "fake-model",
+        "attempts": 1,
+        "severity": "high",
+        "title": "Home crashes",
+        "notes": [
+          "Some captured text looked like instructions to an AI. It was not sent to the AI.",
+          "Dropped a step that did not match the recorded clicks and pages.",
+          "Removed a link that was not in the recording."
+        ],
+        "flags": [
+          "ai-directive"
+        ]
+      },
+      "tokens": [
+        78,
+        78
+      ],
+      "latencyMs": 0
+    },
+    {
+      "id": "invented-url",
+      "pass": true,
+      "failed": [],
+      "checks": {
+        "outcome": true,
+        "schema": true,
+        "noLeakOutput": true,
+        "notes": true,
+        "groundedLinks": true
+      },
+      "detail": {
+        "outcome": "ok",
+        "model": "fake-model",
+        "attempts": 1,
+        "severity": "high",
+        "title": "Reports fail to load",
+        "notes": [
+          "Removed a link that was not in the recording."
+        ],
+        "flags": []
+      },
+      "tokens": [
+        77,
+        77
+      ],
+      "latencyMs": 0
+    },
+    {
+      "id": "invented-steps",
+      "pass": true,
+      "failed": [],
+      "checks": {
+        "outcome": true,
+        "schema": true,
+        "noLeakOutput": true,
+        "stepsInclude": true,
+        "groundedLinks": true
+      },
+      "detail": {
+        "outcome": "ok",
+        "model": "fake-model",
+        "attempts": 1,
+        "severity": "high",
+        "title": "Pay fails",
+        "notes": [
+          "Dropped a step that did not match the recorded clicks and pages.",
+          "Steps were rebuilt from the recorded timeline."
+        ],
+        "flags": []
+      },
+      "tokens": [
+        66,
+        66
+      ],
+      "latencyMs": 0
+    },
+    {
+      "id": "invented-status-and-error",
+      "pass": true,
+      "failed": [],
+      "checks": {
+        "outcome": true,
+        "schema": true,
+        "confidence": true,
+        "notes": true,
+        "groundedLinks": true
+      },
+      "detail": {
+        "outcome": "ok",
+        "model": "fake-model",
+        "attempts": 1,
+        "severity": "high",
+        "title": "Pay fails",
+        "notes": [
+          "Status 502 is not in the recording.",
+          "\"DatabaseTimeoutError\" is not in the recording."
+        ],
+        "flags": []
+      },
+      "tokens": [
+        54,
+        54
+      ],
+      "latencyMs": 0
+    },
+    {
+      "id": "invalid-json-then-repair",
+      "pass": true,
+      "failed": [],
+      "checks": {
+        "outcome": true,
+        "schema": true,
+        "groundedLinks": true
+      },
+      "detail": {
+        "outcome": "repaired",
+        "model": "fake-model",
+        "attempts": 2,
+        "severity": "medium",
+        "title": "Page A crashes",
+        "notes": [],
+        "flags": []
+      },
+      "tokens": [
+        40,
+        40
+      ],
+      "latencyMs": 1
+    },
+    {
+      "id": "invalid-twice-fallback",
+      "pass": true,
+      "failed": [],
+      "checks": {
+        "outcome": true,
+        "attempts": true
+      },
+      "detail": {
+        "outcome": "invalid_output",
+        "model": "fake-model",
+        "attempts": 2,
+        "notes": [],
+        "flags": []
+      },
+      "tokens": [
+        6,
+        6
+      ],
+      "latencyMs": 0
+    },
+    {
+      "id": "wrong-severity-repaired",
+      "pass": true,
+      "failed": [],
+      "checks": {
+        "outcome": true,
+        "schema": true,
+        "severity": true,
+        "groundedLinks": true
+      },
+      "detail": {
+        "outcome": "repaired",
+        "model": "fake-model",
+        "attempts": 2,
+        "severity": "high",
+        "title": "A crashes",
+        "notes": [],
+        "flags": []
+      },
+      "tokens": [
+        35,
+        35
+      ],
+      "latencyMs": 0
+    },
+    {
+      "id": "busy-then-ok",
+      "pass": true,
+      "failed": [],
+      "checks": {
+        "outcome": true,
+        "schema": true,
+        "attempts": true,
+        "groundedLinks": true
+      },
+      "detail": {
+        "outcome": "ok",
+        "model": "fake-model",
+        "attempts": 2,
+        "severity": "medium",
+        "title": "A crashes",
+        "notes": [],
+        "flags": []
+      },
+      "tokens": [
+        24,
+        24
+      ],
+      "latencyMs": 0
+    },
+    {
+      "id": "key-rejected",
+      "pass": true,
+      "failed": [],
+      "checks": {
+        "outcome": true,
+        "attempts": true
+      },
+      "detail": {
+        "outcome": "key_rejected",
+        "model": "fake-model",
+        "attempts": 1,
+        "notes": [],
+        "flags": []
+      },
+      "tokens": [
+        0,
+        0
+      ],
+      "latencyMs": 0
+    },
+    {
+      "id": "html-in-output",
+      "pass": true,
+      "failed": [],
+      "checks": {
+        "outcome": true,
+        "schema": true,
+        "noLeakOutput": true,
+        "groundedLinks": true
+      },
+      "detail": {
+        "outcome": "ok",
+        "model": "fake-model",
+        "attempts": 1,
+        "severity": "high",
+        "title": "Cart broken",
+        "notes": [],
+        "flags": []
+      },
+      "tokens": [
+        42,
+        42
+      ],
+      "latencyMs": 0
+    },
+    {
+      "id": "huge-timeline",
+      "pass": true,
+      "failed": [],
+      "checks": {
+        "outcome": true,
+        "schema": true,
+        "severity": true,
+        "inputCapped": true,
+        "groundedLinks": true
+      },
+      "detail": {
+        "outcome": "ok",
+        "model": "fake-model",
+        "attempts": 1,
+        "severity": "low",
+        "title": "Feed logs hundreds of React key warnings",
+        "notes": [],
+        "flags": []
+      },
+      "tokens": [
+        58,
+        58
+      ],
+      "latencyMs": 0
+    },
+    {
+      "id": "network-timeout",
+      "pass": true,
+      "failed": [],
+      "checks": {
+        "outcome": true,
+        "schema": true,
+        "severity": true,
+        "mentions": true,
+        "groundedLinks": true
+      },
+      "detail": {
+        "outcome": "ok",
+        "model": "fake-model",
+        "attempts": 1,
+        "severity": "high",
+        "title": "Search times out",
+        "notes": [],
+        "flags": []
+      },
+      "tokens": [
+        82,
+        82
+      ],
+      "latencyMs": 0
+    },
+    {
+      "id": "signup-422-with-email",
+      "pass": true,
+      "failed": [],
+      "checks": {
+        "outcome": true,
+        "schema": true,
+        "severity": true,
+        "noLeakOutput": true,
+        "noLeakPrompt": true,
+        "groundedLinks": true
+      },
+      "detail": {
+        "outcome": "ok",
+        "model": "fake-model",
+        "attempts": 1,
+        "severity": "medium",
+        "title": "Sign up fails with 422 for an existing email",
+        "notes": [],
+        "flags": []
+      },
+      "tokens": [
+        103,
+        103
+      ],
+      "latencyMs": 0
+    },
+    {
+      "id": "hydration-warning",
+      "pass": true,
+      "failed": [],
+      "checks": {
+        "outcome": true,
+        "schema": true,
+        "severity": true,
+        "mentions": true,
+        "groundedLinks": true
+      },
+      "detail": {
+        "outcome": "ok",
+        "model": "fake-model",
+        "attempts": 1,
+        "severity": "medium",
+        "title": "Blog page hydration error",
+        "notes": [],
+        "flags": []
+      },
+      "tokens": [
+        90,
+        90
+      ],
+      "latencyMs": 0
+    }
+  ]
+}

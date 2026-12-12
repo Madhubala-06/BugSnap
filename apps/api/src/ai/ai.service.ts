@@ -6,7 +6,7 @@ import { SettingsService } from "../settings/settings.service"
 import { hit } from "../ops/rate-limit"
 import { aiConfig, aiOffReason, estimateCostUsd, type AiFeature } from "./config"
 import { isBlobUrl, isOwnUpload, mimeFor, resolveUploadPath, type CapturedLog, type PageContext } from "./context"
-import { asData, cleanUntrusted } from "./guard"
+import { buildFixPrompt } from "./fix"
 import { generateStructured, geminiTransport, type ModelTransport, type Outcome, type Part } from "./llm"
 import { FIX_PROMPT, WRITEUP_PROMPT } from "./prompts"
 import { validateFix, type BugAnalysis, type FixAnswer } from "./schema"
@@ -164,19 +164,11 @@ export class AIService {
     const base = { workspaceId: opts.workspaceId, userId: opts.userId, reportId: opts.reportId, feature: "fix" as const, promptVersion: FIX_PROMPT.version }
     const gate = await this.gate("fix", base)
     if ("error" in gate) return gate
-    const bug = cleanUntrusted(opts.bugText.slice(0, 20_000))
-    const text = [
-      "## The bug",
-      asData("bug_report", bug.text),
-      "",
-      "## Files from the repository",
-      ...Object.entries(opts.files).map(([p, t]) => asData(`repo_file ${p.replace(/"/g, "")}`, t)),
-      opts.feedback ?? "",
-    ].join("\n")
+    const bug = buildFixPrompt(opts.bugText, opts.files, opts.feedback)
     const gen = await generateStructured<FixAnswer>({
       transport: this.transportFor(gate.key),
       system: FIX_PROMPT.system,
-      parts: [{ text }],
+      parts: [{ text: bug.text }],
       validate: (raw) => validateFix(raw, Object.keys(opts.files)),
       budgetMs: opts.budgetMs ?? 100_000,
       maxOutputTokens: 8192,
