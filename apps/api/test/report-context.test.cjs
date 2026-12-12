@@ -142,3 +142,19 @@ test("the no-AI title, description and steps never carry secrets or emails from 
   assert.ok(!all.includes("abc123secret"), all)
   assert.ok(out.title.startsWith("Payment failed"), out.title)
 })
+
+test("a long token is masked even when the title is cut short", () => {
+  const { safeFallback } = require("../dist/ai/context")
+  const out = safeFallback(
+    [
+      {
+        type: "CONSOLE",
+        level: "ERROR",
+        message: "TypeError: Cannot read properties of undefined (reading 'discount') token=ghp_abcdefghijklmnopqrstuvwxyz0123456789",
+        timestamp: Date.now(),
+      },
+    ],
+    { url: "https://shop.test/checkout" },
+  )
+  assert.ok(!/ghp_[a-z]/i.test(out.title), out.title)
+})
