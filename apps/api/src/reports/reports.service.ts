@@ -10,6 +10,8 @@ import { IntegrationsService } from "../integrations/integrations.service"
 import { assertCanCreateReport } from "../plans/plans"
 import { del } from "@vercel/blob"
 import { waitUntil } from "@vercel/functions"
+import { aiOffReason } from "../ai/config"
+import type { AiOriginal } from "../ai/usage"
 import { errorSignature, fallbackSummary, fallbackTitle, isBlobUrl, isOwnUpload, summarizeLogs, type CapturedLog, type PageContext } from "../ai/context"
 
 export interface QuickReportInput {
@@ -91,9 +93,11 @@ export class ReportsService {
       .filter((u) => isOwnUpload(u, "thumbnails", auth.workspaceId))
       .slice(0, 30)
     const recordingUrl = isOwnUpload(data.recordingUrl, "recordings", auth.workspaceId) ? data.recordingUrl : undefined
-    // AI runs in the background so the extension is not kept waiting.
+    // AI runs in the background so the extension is not kept waiting. With AI switched off the report is saved as is.
     const analysis = null as BugAnalysis | null
-    const aiError = undefined as string | undefined
+    const aiOff = data.analyze ? aiOffReason("writeup") : null
+    const aiError = aiOff ?? undefined
+    const runAi = Boolean(data.analyze) && !aiOff
 
     const basic = analysis ? null : fallbackSummary(logs, page)
     const severity = (analysis?.severity?.toUpperCase() ?? data.severity ?? "MEDIUM") as Severity
@@ -122,7 +126,7 @@ export class ReportsService {
           aiSuggestions: analysis?.suggestions ?? data.aiSuggestions ?? [],
           url: page?.url?.slice(0, 2000),
           errorSignature: errorSignature(logs, page),
-          aiStatus: data.analyze ? "pending" : "skipped",
+          aiStatus: runAi ? "pending" : "skipped",
           browserInfo: {
             recordingUrl,
             screenshotUrls,
@@ -158,7 +162,7 @@ export class ReportsService {
     })
     // With media still uploading, the AI and the Slack alert wait for attachMedia().
     if (data.mediaPending) return { ...report, analysis, aiError }
-    if (data.analyze) this.runAiInBackground(auth.workspaceId, report.id)
+    if (runAi) this.runAiInBackground(auth.workspaceId, report.id)
     else
       await this.integrations.notifySlack(
         auth.workspaceId,
@@ -191,8 +195,8 @@ export class ReportsService {
   }
 
   /** Keep the serverless function alive after the response until the AI is done (max ~4 min). */
-  runAiInBackground(workspaceId: string, id: string) {
-    const job = this.applyAi(workspaceId, id, 240_000).catch(() => undefined)
+  runAiInBackground(workspaceId: string, id: string, userId?: string) {
+    const job = this.applyAi(workspaceId, id, 240_000, userId).catch(() => undefined)
     try {
       waitUntil(job)
     } catch {
@@ -284,21 +288,25 @@ export class ReportsService {
     return { ok: true }
   }
 
-  async analyzeAgain(workspaceId: string, id: string) {
+  async analyzeAgain(workspaceId: string, id: string, userId?: string) {
+    const off = aiOffReason("writeup")
+    if (off) return { ok: false, error: off }
     const report = await this.findOne(workspaceId, id)
     if (report.aiStatus === "pending" && Date.now() - report.updatedAt.getTime() < 5 * 60 * 1000) {
       return { ok: true, pending: true }
     }
     await this.prisma.bugReport.update({ where: { id }, data: { aiStatus: "pending" } })
-    this.runAiInBackground(workspaceId, id)
+    this.runAiInBackground(workspaceId, id, userId)
     return { ok: true, pending: true }
   }
 
-  async applyAi(workspaceId: string, id: string, budgetMs: number) {
+  async applyAi(workspaceId: string, id: string, budgetMs: number, userId?: string) {
     const report = await this.findOne(workspaceId, id)
     const info = (report.browserInfo ?? {}) as { logs?: CapturedLog[]; page?: PageContext; screenshotUrls?: string[]; duration?: number }
     const result = await this.ai.analyze({
       workspaceId,
+      userId,
+      reportId: id,
       budgetMs,
       note: (info as { userNote?: string }).userNote,
       screenshots: info.screenshotUrls ?? [],
@@ -309,7 +317,7 @@ export class ReportsService {
     if (!result.analysis) {
       await this.prisma.bugReport.update({
         where: { id },
-        data: { aiStatus: "failed", browserInfo: { ...(info as object), aiError: result.error } as Prisma.InputJsonValue },
+        data: { aiStatus: "failed", browserInfo: { ...(info as object), aiError: result.error, aiNotes: result.notes ?? [] } as Prisma.InputJsonValue },
       })
       await logActivity(this.prisma, id, null, "ai_failed", { error: result.error })
       await this.announceOnce(workspaceId, id)
@@ -319,6 +327,18 @@ export class ReportsService {
     // Keep a title the user already edited.
     const current = await this.prisma.bugReport.findUniqueOrThrow({ where: { id }, select: { title: true, description: true } })
     const autoTitle = current.title === report.title && report.aiStatus !== "done"
+    // What the AI wrote, kept so later edits by people can be compared with it (eval export).
+    const aiOriginal: AiOriginal = {
+      title: a.title,
+      description: a.description,
+      steps: a.steps,
+      severity: a.severity,
+      expected: a.expected,
+      actual: a.actual,
+      rootCause: a.rootCause,
+      model: result.model,
+      promptVersion: result.promptVersion,
+    }
     await this.prisma.bugReport.update({
       where: { id },
       data: {
@@ -332,7 +352,16 @@ export class ReportsService {
         aiRootCause: a.rootCause,
         aiSuggestions: a.suggestions,
         aiStatus: "done",
-        browserInfo: { ...(info as object), aiError: undefined, affectedArea: a.affectedArea, aiModel: result.model } as Prisma.InputJsonValue,
+        browserInfo: {
+          ...(info as object),
+          aiError: undefined,
+          affectedArea: a.affectedArea,
+          aiModel: result.model,
+          aiPromptVersion: result.promptVersion,
+          aiConfidence: a.confidence,
+          aiNotes: result.notes,
+          aiOriginal,
+        } as unknown as Prisma.InputJsonValue,
       },
     })
     await logActivity(this.prisma, id, null, "ai_done", { severity: a.severity, model: result.model })

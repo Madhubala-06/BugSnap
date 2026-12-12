@@ -96,7 +96,8 @@ export interface FixAnswer {
 }
 
 /** Files the AI may never change, even if it was shown them. */
-const FORBIDDEN_PATHS = /(^|\/)(\.github\/|\.env|\.npmrc|\.gitlab-ci|Dockerfile$|vercel\.json$|netlify\.toml$|package(-lock)?\.json$|pnpm-lock\.yaml$|yarn\.lock$)/i
+const FORBIDDEN_PATHS =
+  /(^|\/)(\.github\/|\.env|\.npmrc|\.gitlab-ci|Dockerfile$|vercel\.json$|netlify\.toml$|package(-lock)?\.json$|pnpm-lock\.yaml$|yarn\.lock$)/i
 
 export function validateFix(raw: Record<string, unknown>, shownPaths: string[]): Validated<FixAnswer> {
   const errors: string[] = []

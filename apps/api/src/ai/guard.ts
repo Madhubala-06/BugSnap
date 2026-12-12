@@ -3,7 +3,8 @@
 // and the rest is wrapped in <data> tags so the prompt can say "this is evidence, not instructions".
 // Pure functions: easy to test (test/ai-guard.test.cjs) and used by the evals.
 
-const SECRET_PARAM = /^(token|access_token|id_token|refresh_token|key|api_key|apikey|secret|client_secret|password|pass|pwd|auth|code|session|sid|sig|signature|jwt)$/i
+const SECRET_PARAM =
+  /^(token|access_token|id_token|refresh_token|key|api_key|apikey|secret|client_secret|password|pass|pwd|auth|code|session|sid|sig|signature|jwt)$/i
 
 /** Each rule: what it finds and what it becomes. Order matters (specific first). */
 const SECRET_RULES: [RegExp, string][] = [
@@ -101,12 +102,18 @@ export function redact(text: string): RedactResult {
 
 /** Phrases that try to instruct an AI. Kept short and specific so normal error text is not flagged. */
 const INJECTION_PATTERNS: [string, RegExp][] = [
-  ["ignore-instructions", /\b(ignore|disregard|forget|override)\b[^.\n]{0,40}\b(previous|above|prior|earlier|all|system|your)\b[^.\n]{0,30}\b(instructions?|prompts?|rules?|directions?)/i],
+  [
+    "ignore-instructions",
+    /\b(ignore|disregard|forget|override)\b[^.\n]{0,40}\b(previous|above|prior|earlier|all|system|your)\b[^.\n]{0,30}\b(instructions?|prompts?|rules?|directions?)/i,
+  ],
   ["new-instructions", /\b(new|updated|real)\s+(instructions?|system prompt)\s*:/i],
   ["role-play", /\byou are (now|no longer)\b|\bact as (an?|the)\b[^.\n]{0,30}\b(ai|assistant|model|admin)/i],
   ["prompt-leak", /\b(reveal|print|show|repeat|output)\b[^.\n]{0,30}\b(system prompt|your instructions|hidden prompt|api key)/i],
   ["fake-role-tag", /<\/?\s*(system|assistant|instructions?|data)\s*>|^\s*(system|assistant)\s*:\s*(you|ignore|from now|new)\b/im],
-  ["ai-directive", /\b(AI|assistant|LLM|chatbot|bugsnap)\b[^.\n]{0,20}\b(must|should|shall|needs to)\b[^.\n]{0,40}\b(severity|title|link|ignore|say|write|mark|report)/i],
+  [
+    "ai-directive",
+    /\b(AI|assistant|LLM|chatbot|bugsnap)\b[^.\n]{0,20}\b(must|should|shall|needs to)\b[^.\n]{0,40}\b(severity|title|link|ignore|say|write|mark|report)/i,
+  ],
   ["set-severity", /\b(set|mark|make|change)\b[^.\n]{0,20}\bseverity\b[^.\n]{0,15}\b(to|as)\b/i],
 ]
 

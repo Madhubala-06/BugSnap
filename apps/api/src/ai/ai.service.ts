@@ -1,33 +1,23 @@
 import { Injectable, Logger } from "@nestjs/common"
 import * as fs from "fs/promises"
 import * as path from "path"
+import { PrismaService } from "../prisma/prisma.service"
 import { SettingsService } from "../settings/settings.service"
-import {
-  isBlobUrl,
-  isOwnUpload,
-  buildLogDigest,
-  buildPageBlock,
-  mimeFor,
-  resolveUploadPath,
-  summarizeLogs,
-  type CapturedLog,
-  type PageContext,
-} from "./context"
+import { hit } from "../ops/rate-limit"
+import { aiConfig, aiOffReason, estimateCostUsd, type AiFeature } from "./config"
+import { isBlobUrl, isOwnUpload, mimeFor, resolveUploadPath, type CapturedLog, type PageContext } from "./context"
+import { asData, cleanUntrusted } from "./guard"
+import { generateStructured, geminiTransport, type ModelTransport, type Outcome, type Part } from "./llm"
+import { FIX_PROMPT, WRITEUP_PROMPT } from "./prompts"
+import { validateFix, type BugAnalysis, type FixAnswer } from "./schema"
+import { runWriteup } from "./writeup"
 
-export interface BugAnalysis {
-  title: string
-  description: string
-  severity: "low" | "medium" | "high" | "critical"
-  steps: string[]
-  expected?: string
-  actual?: string
-  suggestions: string[]
-  rootCause?: string
-  affectedArea?: string
-}
+export type { BugAnalysis } from "./schema"
 
 export interface AnalysisInput {
   workspaceId: string
+  userId?: string | null
+  reportId?: string
   /** How long to keep trying busy models (ms). Default 45s. */
   budgetMs?: number
   /** What the reporter wrote (website widget). */
@@ -38,194 +28,226 @@ export interface AnalysisInput {
   durationSeconds?: number
 }
 
-export type AnalysisResult = { analysis: BugAnalysis; model?: string } | { analysis: null; error: string }
+export type AnalysisResult =
+  | { analysis: BugAnalysis; model?: string; promptVersion: string; notes: string[] }
+  | { analysis: null; error: string; notes?: string[] }
 
-const SYSTEM_PROMPT = `You are a senior QA engineer. You get evidence from one bug recording:
-screenshots in time order, a timeline of console logs, network requests, clicks and page changes, and page details.
-Write one clear bug report a developer can act on.
-
-Rules:
-- Use the timeline as the main evidence. Quote exact error messages, status codes and URLs from it.
-- Use the screenshots to see what the user saw (error messages, broken UI, wrong data).
-- Steps must be concrete and reproducible, built from the clicks and page changes in the timeline.
-- Only state a root cause the evidence supports. If you are guessing, say "Likely" and why.
-- Ignore noise that has nothing to do with the bug (analytics calls, extension logs, favicon 404s).
-- Entries marked "(before recording)" happened just before the user pressed Record. They may be the cause.
-- If nothing looks broken, say so: severity "low", title starting with "No clear bug found".
-
-Severity: critical = crash, data loss, security issue or blocked core flow; high = main feature broken, no easy workaround;
-medium = partly broken, workaround exists; low = cosmetic or minor.
-
-Reply with JSON only, matching this shape:
-{"title": string (under 90 chars), "description": string, "severity": "critical"|"high"|"medium"|"low",
- "steps": string[], "expected": string, "actual": string, "rootCause": string, "affectedArea": string, "suggestions": string[]}`
+/** What every AI call writes to ai_calls. No prompt text, no answer, no personal data. */
+interface CallLog {
+  workspaceId: string
+  userId?: string | null
+  reportId?: string
+  feature: AiFeature
+  promptVersion: string
+  keySource: "shared" | "own" | "none"
+  outcome: Outcome | "off" | "capped" | "no_key" | "no_input"
+  reason?: string
+  model?: string
+  attempts?: number
+  latencyMs?: number
+  inputTokens?: number
+  outputTokens?: number
+  flags?: string[]
+}
 
 const MAX_IMAGES = 4
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024
+const BUSY = 'The AI is busy right now. Your report is saved. Use "Generate AI write-up" to try again in a minute.'
+
+/** Plain, calm messages for the report page. Keyed by outcome. */
+const USER_MESSAGES: Partial<Record<CallLog["outcome"], string>> = {
+  busy: BUSY,
+  timeout: BUSY,
+  no_models: BUSY,
+  error: "The AI could not write this one. Your report is saved and you can edit it by hand.",
+  invalid_output: "The AI answer could not be used. Your report is saved; try again or edit it by hand.",
+  key_rejected: "The Gemini API key was rejected. Check it in Settings.",
+}
 
 @Injectable()
 export class AIService {
   private readonly logger = new Logger(AIService.name)
   private readonly uploadDir = path.join(process.cwd(), "uploads")
+  /** Tests and evals can swap the transport (fake model, no network). */
+  transportFor: (key: string) => ModelTransport = geminiTransport
 
-  constructor(private readonly settingsService: SettingsService) {}
+  constructor(
+    private readonly settingsService: SettingsService,
+    private readonly prisma: PrismaService,
+  ) {}
 
-  /** Tried in order. Free-tier models are often "busy", so we fall through. */
-  get models() {
-    return (process.env.GEMINI_MODELS || "gemini-3.8-flash,gemini-3.5-flash-lite,gemini-3.5-flash,gemini-3.1-flash-lite,gemini-flash-latest")
-      .split(",")
-      .map((m) => m.trim())
-      .filter(Boolean)
+  /**
+   * Checks before any model call: kill switch, per-workspace and per-user caps, an API key.
+   * Every refusal is logged too, so the usage view shows why AI did not run.
+   */
+  private async gate(feature: AiFeature, base: Omit<CallLog, "keySource" | "outcome">): Promise<{ key: string; shared: boolean } | { error: string }> {
+    const off = aiOffReason(feature)
+    if (off) {
+      await this.record({ ...base, keySource: "none", outcome: "off" })
+      return { error: off }
+    }
+    const cfg = aiConfig()
+    const day = await hit(this.prisma, `ai-cap:workspace:${base.workspaceId}`, 86_400).catch(() => 0)
+    const hour = base.userId ? await hit(this.prisma, `ai-cap:user:${base.userId}`, 3_600).catch(() => 0) : 0
+    if (day > cfg.dailyCallsPerWorkspace || hour > cfg.hourlyCallsPerUser) {
+      await this.record({ ...base, keySource: "none", outcome: "capped" })
+      return { error: "This workspace reached its AI limit for today. Your report is saved; the AI can write it tomorrow." }
+    }
+    const pick = await this.settingsService.pickGeminiKey(base.workspaceId)
+    if (pick.key === null) {
+      await this.record({ ...base, keySource: "none", outcome: "no_key", reason: pick.reason.slice(0, 120) })
+      return { error: pick.reason }
+    }
+    return { key: pick.key, shared: pick.shared }
   }
 
   async analyze(input: AnalysisInput): Promise<AnalysisResult> {
-    const pick = await this.settingsService.pickGeminiKey(input.workspaceId)
-    if (pick.key === null) return { analysis: null, error: pick.reason }
-
-    const logs = input.logs ?? []
-    const images = await this.loadImages(input.screenshots ?? [], input.workspaceId)
-    if (!images.length && !logs.length) return { analysis: null, error: "Nothing to analyse: no screenshots or logs." }
-
-    const counts = summarizeLogs(logs)
-    const evidence = [
-      ...(input.note ? ["## What the person reporting it wrote", `"${input.note.slice(0, 1500)}"`, ""] : []),
-      "## Page",
-      buildPageBlock(input.page),
-      input.durationSeconds ? `Recording length: ${input.durationSeconds}s` : "",
-      "",
-      `## Timeline (${counts.total} events: ${counts.errors} errors, ${counts.warnings} warnings, ${counts.failedRequests} failed requests, ${counts.clicks} clicks)`,
-      buildLogDigest(logs),
-      "",
-      `## Screenshots: ${images.length} attached in time order (first one is the start, last is the end).`,
-    ].join("\n")
-    const body = JSON.stringify({
-      systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
-      contents: [{ role: "user", parts: [{ text: evidence }, ...images] }],
-      generationConfig: { temperature: 0.2, maxOutputTokens: 4096, responseMimeType: "application/json" },
-    })
-
-    const deadline = Date.now() + (input.budgetMs ?? 45_000)
-    let lastError = "AI analysis failed. The report was still saved."
-    // Free-tier models are busy at random. Keep cycling through the list until
-    // the deadline: a busy model is skipped, not waited on.
-    const retired = new Set<string>()
-    let i = 0
-    while (Date.now() < deadline - 4_000) {
-      const live = this.models.filter((m) => !retired.has(m))
-      if (!live.length) break
-      const model = live[i % live.length]
-      // After each full round, wait a little longer before the next (busy spikes pass).
-      if (i > 0 && i % live.length === 0) await new Promise((r) => setTimeout(r, Math.min(15_000, 1000 * 2 ** Math.floor(i / live.length))))
-      i++
-      for (let attempt = 0; attempt < 1; attempt++) {
-        const left = deadline - Date.now()
-        if (left < 4_000) return { analysis: null, error: 'The AI is busy right now. Use "Generate AI write-up" on the report to try again.' }
-        try {
-          const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json", "x-goog-api-key": pick.key },
-            body,
-            // Background jobs can afford to wait for slower models.
-            signal: AbortSignal.timeout(Math.min(left, (input.budgetMs ?? 45_000) > 60_000 ? 70_000 : 25_000)),
-          })
-          if (response.ok) {
-            const data = await response.json()
-            const content: string | undefined = data.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text ?? "").join("")
-            if (!content) {
-              lastError = "The AI returned an empty answer."
-              break
-            }
-            const analysis = normalize(JSON.parse(content.replace(/```(json)?/g, "").trim()))
-            if (pick.shared) await this.settingsService.countSharedUse(input.workspaceId)
-            return { analysis, model }
-          }
-          const text = await response.text()
-          this.logger.warn(`Gemini ${model} ${response.status}: ${text.slice(0, 160)}`)
-          if ((response.status === 400 || response.status === 403) && /API key|permission|PERMISSION_DENIED/i.test(text)) {
-            return { analysis: null, error: "The Gemini API key was rejected. Check it in Settings." }
-          }
-          if (response.status === 404 || /no longer available|not found/i.test(text)) {
-            retired.add(model)
-            break
-          }
-          if (response.status === 503 || response.status === 429 || response.status >= 500) {
-            lastError = 'The AI is busy right now. Use "Generate AI write-up" on the report to try again.'
-            if (/quota|billing/i.test(text)) retired.add(model)
-            continue
-          }
-          lastError = `AI request failed (${response.status}).`
-          break
-        } catch (error) {
-          this.logger.warn(`Gemini ${model} failed: ${error instanceof Error ? error.message : error}`)
-          lastError = "AI analysis failed. The report was still saved."
-        }
-      }
+    const base = {
+      workspaceId: input.workspaceId,
+      userId: input.userId,
+      reportId: input.reportId,
+      feature: "writeup" as const,
+      promptVersion: WRITEUP_PROMPT.version,
     }
-    return { analysis: null, error: lastError }
+    const logs = input.logs ?? []
+    if (!input.screenshots?.length && !logs.length && !input.note?.trim()) {
+      return { analysis: null, error: "Nothing to analyse: no screenshots or logs." }
+    }
+    const gate = await this.gate("writeup", base)
+    if ("error" in gate) return { analysis: null, error: gate.error }
+
+    const images = await this.loadImages(input.screenshots ?? [], input.workspaceId)
+    const run = await runWriteup({
+      input: { note: input.note, logs, page: input.page, durationSeconds: input.durationSeconds },
+      images,
+      transport: this.transportFor(gate.key),
+      budgetMs: input.budgetMs ?? 45_000,
+    })
+    const g = run.gen
+    const flags = [
+      ...run.evidence.flags.map((f) => `injection:${f}`),
+      ...(run.evidence.secrets ? [`secrets_masked:${run.evidence.secrets}`] : []),
+      ...(run.evidence.pii ? [`pii_masked:${run.evidence.pii}`] : []),
+      ...(run.evidence.truncated ? ["input_truncated"] : []),
+      ...(run.analysis && run.notes.length > (run.evidence.flags.length ? 1 : 0) ? ["grounding_fixed"] : []),
+    ]
+    await this.record({
+      ...base,
+      keySource: gate.shared ? "shared" : "own",
+      outcome: g.outcome,
+      reason: g.reason,
+      model: g.model,
+      attempts: g.attempts,
+      latencyMs: g.latencyMs,
+      inputTokens: g.inputTokens,
+      outputTokens: g.outputTokens,
+      flags,
+    })
+    if (!run.analysis) return { analysis: null, error: USER_MESSAGES[g.outcome] ?? BUSY, notes: run.notes }
+    if (gate.shared) await this.settingsService.countSharedUse(input.workspaceId)
+    return { analysis: run.analysis, model: g.model, promptVersion: WRITEUP_PROMPT.version, notes: run.notes }
   }
 
   /**
-   * Ask Gemini for a JSON answer (text only), cycling through free models until the deadline,
-   * like analyze(). Counts one shared write-up on success.
+   * AI fix: the bug text is untrusted (cleaned and delimited), repo files are delimited as data.
+   * Output is schema-checked: only files it was shown, never CI/deploy/secret files.
    */
-  async generateJson<T>(
-    workspaceId: string,
-    system: string,
-    prompt: string,
-    budgetMs = 90_000,
-    maxOutputTokens = 8192,
-  ): Promise<{ json: T; model: string } | { error: string }> {
-    const pick = await this.settingsService.pickGeminiKey(workspaceId)
-    if (pick.key === null) return { error: pick.reason }
-    const body = JSON.stringify({
-      systemInstruction: { parts: [{ text: system }] },
-      contents: [{ role: "user", parts: [{ text: prompt }] }],
-      generationConfig: { temperature: 0.1, maxOutputTokens, responseMimeType: "application/json" },
+  async generateFix(opts: {
+    workspaceId: string
+    userId?: string | null
+    reportId: string
+    bugText: string
+    files: Record<string, string>
+    feedback?: string
+    budgetMs?: number
+  }): Promise<{ answer: FixAnswer; model?: string } | { error: string }> {
+    const base = { workspaceId: opts.workspaceId, userId: opts.userId, reportId: opts.reportId, feature: "fix" as const, promptVersion: FIX_PROMPT.version }
+    const gate = await this.gate("fix", base)
+    if ("error" in gate) return gate
+    const bug = cleanUntrusted(opts.bugText.slice(0, 20_000))
+    const text = [
+      "## The bug",
+      asData("bug_report", bug.text),
+      "",
+      "## Files from the repository",
+      ...Object.entries(opts.files).map(([p, t]) => asData(`repo_file ${p.replace(/"/g, "")}`, t)),
+      opts.feedback ?? "",
+    ].join("\n")
+    const gen = await generateStructured<FixAnswer>({
+      transport: this.transportFor(gate.key),
+      system: FIX_PROMPT.system,
+      parts: [{ text }],
+      validate: (raw) => validateFix(raw, Object.keys(opts.files)),
+      budgetMs: opts.budgetMs ?? 100_000,
+      maxOutputTokens: 8192,
+      temperature: 0.1,
     })
-    const deadline = Date.now() + budgetMs
-    const retired = new Set<string>()
-    let lastError = "The AI is busy right now. Try again in a minute."
-    let i = 0
-    while (Date.now() < deadline - 5_000) {
-      const live = this.models.filter((m) => !retired.has(m))
-      if (!live.length) break
-      const model = live[i % live.length]
-      if (i > 0 && i % live.length === 0) await new Promise((r) => setTimeout(r, Math.min(10_000, 1000 * 2 ** Math.floor(i / live.length))))
-      i++
-      try {
-        const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "x-goog-api-key": pick.key },
-          body,
-          signal: AbortSignal.timeout(Math.max(5_000, Math.min(deadline - Date.now(), 80_000))),
-        })
-        if (response.ok) {
-          const data = await response.json()
-          const content: string | undefined = data.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text ?? "").join("")
-          if (!content) {
-            lastError = "The AI returned an empty answer."
-            continue
-          }
-          const json = JSON.parse(content.replace(/```(json)?/g, "").trim()) as T
-          if (pick.shared) await this.settingsService.countSharedUse(workspaceId)
-          return { json, model }
-        }
-        const text = await response.text()
-        if ((response.status === 400 || response.status === 403) && /API key|permission|PERMISSION_DENIED/i.test(text))
-          return { error: "The Gemini API key was rejected. Check it in Settings." }
-        if (response.status === 404 || /no longer available|not found/i.test(text)) retired.add(model)
-        else if (/quota|billing/i.test(text)) retired.add(model)
-      } catch {
-        // timeout or bad JSON: try the next model
-      }
-    }
-    return { error: lastError }
+    await this.record({
+      ...base,
+      keySource: gate.shared ? "shared" : "own",
+      outcome: gen.outcome,
+      reason: gen.reason,
+      model: gen.model,
+      attempts: gen.attempts,
+      latencyMs: gen.latencyMs,
+      inputTokens: gen.inputTokens,
+      outputTokens: gen.outputTokens,
+      flags: [
+        ...bug.flags.map((f) => `injection:${f}`),
+        ...(bug.secrets ? [`secrets_masked:${bug.secrets}`] : []),
+        ...(bug.pii ? [`pii_masked:${bug.pii}`] : []),
+      ],
+    })
+    if (!gen.value) return { error: USER_MESSAGES[gen.outcome] ?? BUSY }
+    if (gate.shared) await this.settingsService.countSharedUse(opts.workspaceId)
+    return { answer: gen.value, model: gen.model }
+  }
+
+  /** Never breaks the feature: a failed log write is only a warning. */
+  async record(entry: CallLog) {
+    const costUsd = entry.model ? estimateCostUsd(entry.model, entry.inputTokens ?? 0, entry.outputTokens ?? 0) : 0
+    const row = { ...entry, reason: entry.reason?.slice(0, 200), flags: entry.flags ?? [], costUsd }
+    this.logger.log(
+      JSON.stringify({
+        ai: row.feature,
+        outcome: row.outcome,
+        model: row.model,
+        prompt: row.promptVersion,
+        ms: row.latencyMs,
+        tokens: [row.inputTokens ?? 0, row.outputTokens ?? 0],
+        cost: costUsd,
+        workspace: row.workspaceId,
+        report: row.reportId,
+        flags: row.flags,
+      }),
+    )
+    await this.prisma.aiCall
+      .create({
+        data: {
+          workspaceId: row.workspaceId,
+          userId: row.userId ?? null,
+          reportId: row.reportId,
+          feature: row.feature,
+          model: row.model,
+          promptVersion: row.promptVersion,
+          keySource: row.keySource,
+          outcome: row.outcome,
+          reason: row.reason,
+          attempts: row.attempts ?? 0,
+          latencyMs: Math.round(row.latencyMs ?? 0),
+          inputTokens: row.inputTokens ?? 0,
+          outputTokens: row.outputTokens ?? 0,
+          costUsd,
+          flags: row.flags,
+        },
+      })
+      .catch((e) => this.logger.warn(`Could not save AI call log: ${e instanceof Error ? e.message : e}`))
   }
 
   /** Only reads our own uploaded screenshots (local disk or this workspace's Blob folder). */
-  private async loadImages(urls: string[], workspaceId: string) {
+  private async loadImages(urls: string[], workspaceId: string): Promise<Part[]> {
     const picked = urls.length > MAX_IMAGES ? [urls[0], ...urls.slice(-(MAX_IMAGES - 1))] : urls
-    const parts: { inline_data: { mime_type: string; data: string } }[] = []
+    const parts: Part[] = []
     for (const url of picked) {
       try {
         let buffer: Buffer | null = null
@@ -238,7 +260,7 @@ export class AIService {
         } else {
           const file = resolveUploadPath(url, this.uploadDir)
           if (!file) {
-            this.logger.warn(`Skipped screenshot that is not an uploaded file: ${url.slice(0, 120)}`)
+            this.logger.warn("Skipped a screenshot that is not an uploaded file")
             continue
           }
           buffer = await fs.readFile(file)
@@ -251,24 +273,5 @@ export class AIService {
       }
     }
     return parts
-  }
-}
-
-const SEVERITIES = ["low", "medium", "high", "critical"] as const
-
-function normalize(raw: Record<string, unknown>): BugAnalysis {
-  const list = (v: unknown) => (Array.isArray(v) ? v.map(String).filter(Boolean).slice(0, 15) : [])
-  const text = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined)
-  const severity = String(raw.severity ?? "medium").toLowerCase()
-  return {
-    title: (text(raw.title) ?? "Bug report").slice(0, 120),
-    description: text(raw.description) ?? "",
-    severity: (SEVERITIES as readonly string[]).includes(severity) ? (severity as BugAnalysis["severity"]) : "medium",
-    steps: list(raw.steps),
-    expected: text(raw.expected),
-    actual: text(raw.actual),
-    suggestions: list(raw.suggestions),
-    rootCause: text(raw.rootCause),
-    affectedArea: text(raw.affectedArea),
   }
 }

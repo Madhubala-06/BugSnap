@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common"
+import { BadRequestException, ConflictException, Injectable, NotFoundException, ServiceUnavailableException } from "@nestjs/common"
 import * as crypto from "crypto"
 import { PrismaService } from "../prisma/prisma.service"
 import { AIService } from "../ai/ai.service"
@@ -6,18 +6,10 @@ import { IntegrationsService, appUrl } from "../integrations/integrations.servic
 import { logActivity } from "../triage/activity"
 import { toFixPrompt } from "../reports/formats"
 import * as GH from "../integrations/github"
-import { applyEdits, bugHints, pickFiles, type Edit } from "./pick-files"
-
-const SYSTEM = `You are a careful senior engineer fixing one bug in a real codebase.
-You get the bug (recorded in a browser: steps, exact errors, failing requests) and some files from the repo.
-Make the smallest safe change that fixes the root cause. Do not refactor, rename or reformat. Do not touch unrelated code.
-Answer ONLY with JSON:
-{"summary": "one or two sentences: what you changed", "rootCause": "one or two sentences", "confidence": "high" | "medium" | "low",
- "edits": [{"path": "exact file path as given", "find": "exact text copied from that file, long enough to be unique (2+ whole lines)", "replace": "the new text"}]}
-Rules: "find" must be copied character for character from the file, including spaces and indentation, and appear exactly once.
-Only edit files you were shown. If you cannot find the cause in these files, return "edits": [] and say why in "summary".`
-
-type FixAnswer = { summary?: string; rootCause?: string; confidence?: string; edits?: Edit[] }
+import { applyEdits, bugHints, pickFiles } from "./pick-files"
+import { aiOffReason } from "../ai/config"
+import { hit } from "../ops/rate-limit"
+import type { FixAnswer } from "../ai/schema"
 
 @Injectable()
 export class AiFixService {
@@ -28,8 +20,28 @@ export class AiFixService {
   ) {}
 
   async openFixPr(workspaceId: string, userId: string, reportId: string, repoArg?: string) {
+    const off = aiOffReason("fix")
+    if (off) throw new ServiceUnavailableException(off)
     const report = await this.prisma.bugReport.findFirst({ where: { id: reportId, workspaceId } })
     if (!report) throw new NotFoundException("Report not found")
+    // One fix at a time per bug: a double click or a retry must not open two pull requests.
+    const lockKey = `ai-fix-lock:${reportId}`
+    if ((await hit(this.prisma, lockKey, 300)) > 1)
+      throw new ConflictException("BugSnap is already writing a fix for this bug. Wait a minute and check its activity.")
+    try {
+      return await this.writeAndOpen(workspaceId, userId, report, repoArg)
+    } finally {
+      await this.prisma.rateCounter.delete({ where: { key: lockKey } }).catch(() => undefined)
+    }
+  }
+
+  private async writeAndOpen(
+    workspaceId: string,
+    userId: string,
+    report: NonNullable<Awaited<ReturnType<PrismaService["bugReport"]["findFirst"]>>>,
+    repoArg?: string,
+  ) {
+    const reportId = report.id
     const gh = await this.integrations.get(workspaceId, "github")
     if (!gh) throw new BadRequestException("Connect GitHub first (Integrations page)")
     const installationId = String((gh.config as Record<string, unknown>).installationId)
@@ -61,20 +73,15 @@ export class AiFixService {
       shas[f.path] = r.sha
     }
 
-    const prompt = [
-      toFixPrompt(report, appUrl()),
-      "",
-      "## Files from the repository",
-      ...Object.entries(contents).map(([p, t]) => `### ${p}\n\`\`\`\n${t}\n\`\`\``),
-    ].join("\n")
+    const bugText = toFixPrompt(report, appUrl())
     let answer: FixAnswer | null = null
     let applied: ReturnType<typeof applyEdits> | null = null
     let feedback = ""
     for (let attempt = 0; attempt < 2; attempt++) {
-      const res = await this.ai.generateJson<FixAnswer>(workspaceId, SYSTEM, prompt + feedback, 100_000)
+      const res = await this.ai.generateFix({ workspaceId, userId, reportId, bugText, files: contents, feedback, budgetMs: 100_000 })
       if ("error" in res) throw new ConflictException(res.error)
-      answer = res.json
-      if (!answer.edits?.length) throw new ConflictException(`The AI could not find a safe fix: ${answer.summary ?? "no explanation"}`)
+      answer = res.answer
+      if (!answer.edits.length) throw new ConflictException(`The AI could not find a safe fix: ${answer.summary ?? "no explanation"}`)
       applied = applyEdits(contents, answer.edits)
       if (applied.ok) break
       feedback = `\n\n## Your previous answer could not be applied\n${applied.error}. Copy "find" text exactly from the files above.`

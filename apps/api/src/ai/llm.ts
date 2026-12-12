@@ -146,7 +146,11 @@ export async function generateStructured<T>(opts: GenerateOptions<T>): Promise<G
       const first = check(reply.text, opts.validate)
       if (first.ok) return finish({ value: first.value, outcome: "ok", model, reason: undefined })
       if (now() >= deadline - 1_000) return finish({ outcome: "invalid_output", model, reason: "The AI answer was not in the expected format." })
-      const fixed = await call(model, [user, { role: "model", parts: [{ text: reply.text.slice(0, 8_000) }] }, { role: "user", parts: [{ text: repairMessage(first.errors) }] }])
+      const fixed = await call(model, [
+        user,
+        { role: "model", parts: [{ text: reply.text.slice(0, 8_000) }] },
+        { role: "user", parts: [{ text: repairMessage(first.errors) }] },
+      ])
       const second = fixed.ok ? check(fixed.text, opts.validate) : null
       if (second?.ok) return finish({ value: second.value, outcome: "repaired", model, reason: undefined })
       return finish({ outcome: "invalid_output", model, reason: "The AI answer was not in the expected format." })
