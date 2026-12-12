@@ -40,6 +40,7 @@ import { githubIssueUrl } from "@/components/report/report-actions"
 import { EventList, PlayerProvider, SyncedPlayer, timeEvents } from "@/components/report/synced-player"
 import { ReportDetails } from "@/components/report/report-details"
 import { ActivityFeed } from "@/components/report/activity-feed"
+import { AiProvenance } from "@/components/report/ai-provenance"
 import { GithubMark, JiraMark, LinearMark } from "@/components/brand/logos"
 import Link from "next/link"
 
@@ -657,7 +658,7 @@ export default function ReportPage() {
                 <div className="flex flex-wrap items-center gap-3 rounded-xl border border-dashed border-primary/40 bg-primary/5 p-4">
                   <Sparkles className="h-5 w-5 text-primary" />
                   <p className="flex-1 text-sm text-foreground-secondary">
-                    {report.aiStatus === "failed"
+                    {report.aiStatus === "failed" || report.browserInfo?.aiError
                       ? report.browserInfo?.aiError || "The AI could not write this one yet."
                       : "Let the AI write the summary, steps, expected vs actual and the likely cause."}
                   </p>
@@ -691,6 +692,8 @@ export default function ReportPage() {
                   />
                 </div>
               </div>
+
+              {report.aiStatus === "done" && <AiProvenance report={report} canRate={can(me, "guest")} />}
 
               <div className="grid gap-4 md:grid-cols-2">
                 {report.stepsToReproduce?.length > 0 && (

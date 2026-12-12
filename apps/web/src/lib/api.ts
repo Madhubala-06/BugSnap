@@ -84,6 +84,11 @@ export interface BugReport {
     duration?: number
     affectedArea?: string
     aiError?: string
+    aiModel?: string
+    aiPromptVersion?: string
+    aiConfidence?: "high" | "medium" | "low"
+    /** What the guardrails changed or found (removed links, rebuilt steps, removed AI instructions). */
+    aiNotes?: string[]
     droppedLogs?: number
     logs?: SessionLog[]
     logSummary?: { total: number; errors: number; warnings: number; failedRequests: number; clicks: number }
@@ -254,6 +259,41 @@ async function json<T>(response: Response, fallback: string): Promise<T> {
 
 export async function analyzeReport(id: string): Promise<{ ok: boolean; pending?: boolean; error?: string }> {
   return json(await authFetch(`${API_URL}/reports/${id}/analyze`, { method: "POST" }), "AI write-up failed")
+}
+
+export async function sendAiFeedback(id: string, rating: "up" | "down"): Promise<{ ok: boolean }> {
+  return json(
+    await authFetch(`${API_URL}/reports/${id}/ai-feedback`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ rating }),
+    }),
+    "Could not save your rating",
+  )
+}
+
+export interface AiUsage {
+  days: number
+  calls: number
+  ok: number
+  fallbacks: number
+  fallbackRate: number
+  refused: number
+  inputTokens: number
+  outputTokens: number
+  costUsd: number
+  avgLatencyMs: number
+  injectionBlocked: number
+  secretsMasked: number
+  groundingFixed: number
+  byFeature: Record<string, { calls: number; ok: number; costUsd: number }>
+  byOutcome: Record<string, number>
+  features: Record<string, { on: boolean; message: string | null }>
+  prompts: Record<string, string>
+}
+
+export async function getAiUsage(days = 30): Promise<AiUsage> {
+  return json(await authFetch(`${API_URL}/ai/usage?days=${days}`), "Could not load AI usage")
 }
 
 export async function setReportShared(id: string, shared: boolean): Promise<{ shareToken: string | null }> {

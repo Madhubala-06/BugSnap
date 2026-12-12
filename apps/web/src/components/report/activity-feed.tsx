@@ -14,8 +14,15 @@ function describe(item: ActivityItem, memberName: (id?: unknown) => string): str
       return d.source === "widget" ? "reported it from the website" : "recorded the bug"
     case "ai_done":
       return `wrote the report${d.severity ? ` and set severity to ${String(d.severity)}` : ""}`
-    case "ai_failed":
-      return typeof d.error === "string" && /key/i.test(d.error) ? "could not write the report (no AI key)" : "could not write the report yet (AI busy)"
+    case "ai_failed": {
+      const error = typeof d.error === "string" ? d.error : ""
+      if (/turned off/i.test(error)) return "did not write the report (AI is turned off)"
+      if (/limit/i.test(error)) return "did not write the report (AI limit reached)"
+      if (/key/i.test(error)) return "could not write the report (no AI key)"
+      return "could not write the report yet (AI busy)"
+    }
+    case "ai_feedback":
+      return d.rating === "up" ? "marked the AI write-up as helpful" : "marked the AI write-up as not helpful"
     case "status":
       return `moved it to ${STATUS_LABEL[String(d.to)] ?? String(d.to)}`
     case "assignee":

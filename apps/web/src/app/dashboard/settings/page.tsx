@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input"
 import { API_URL, authFetch, signOut } from "@/lib/auth"
 import { useMe } from "@/components/auth-gate"
 import { AgentKeys } from "@/components/agent-keys"
-import { saveGithubRepo, renameWorkspace, updateProfile } from "@/lib/api"
+import { getAiUsage, saveGithubRepo, renameWorkspace, updateProfile, type AiUsage } from "@/lib/api"
 import { can } from "@/lib/auth"
 import { toast } from "sonner"
 
@@ -86,6 +86,7 @@ export default function SettingsPage() {
 
       <div className="space-y-6">
         <PlanUsage isAdmin={isAdmin} />
+        <AiUsageCard />
 
         <Card>
           <CardHeader>
@@ -504,5 +505,82 @@ function PlanUsage({ isAdmin }: { isAdmin: boolean }) {
         )}
       </CardContent>
     </Card>
+  )
+}
+
+const FEATURE_LABEL: Record<string, string> = { writeup: "AI write-ups", fix: "AI fix pull requests" }
+
+/** AI calls in the last 30 days: how often it worked, what it cost, what the guardrails caught. */
+function AiUsageCard() {
+  const [u, setU] = useState<AiUsage | null>(null)
+  const [error, setError] = useState(false)
+  useEffect(() => {
+    getAiUsage(30)
+      .then(setU)
+      .catch(() => setError(true))
+  }, [])
+  const off = u ? Object.entries(u.features).filter(([, f]) => !f.on) : []
+  return (
+    <Card id="ai-usage">
+      <CardHeader>
+        <CardTitle>AI usage</CardTitle>
+        <CardDescription>Every AI run in this workspace in the last 30 days. Reports are always saved, even when the AI cannot help.</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {error ? (
+          <p className="text-sm text-foreground-muted">Could not load AI usage. Try again later.</p>
+        ) : !u ? (
+          <div className="flex items-center gap-2 text-sm text-foreground-muted">
+            <Loader2 className="h-4 w-4 animate-spin" />
+            Loading
+          </div>
+        ) : (
+          <>
+            {off.map(([name, f]) => (
+              <p key={name} role="status" className="rounded-lg border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-sm text-foreground-secondary">
+                {f.message}
+              </p>
+            ))}
+            {u.calls === 0 ? (
+              <p className="text-sm text-foreground-muted">No AI runs yet. Record a bug and the AI writes the report for you.</p>
+            ) : (
+              <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+                <Stat label="AI runs" value={String(u.calls)} />
+                <Stat label="Worked" value={`${Math.round((u.ok / u.calls) * 100)}%`} note={u.fallbacks ? `${u.fallbacks} fell back` : undefined} />
+                <Stat
+                  label="Estimated cost"
+                  value={`$${u.costUsd.toFixed(u.costUsd < 1 ? 4 : 2)}`}
+                  note={`${(u.inputTokens + u.outputTokens).toLocaleString()} tokens`}
+                />
+                <Stat label="Average time" value={u.avgLatencyMs ? `${(u.avgLatencyMs / 1000).toFixed(1)}s` : "-"} />
+              </div>
+            )}
+            {u.calls > 0 && (
+              <ul className="space-y-1 text-xs text-foreground-muted">
+                {Object.entries(u.byFeature).map(([name, f]) => (
+                  <li key={name}>
+                    {FEATURE_LABEL[name] ?? name}: {f.ok} of {f.calls} worked
+                  </li>
+                ))}
+                <li>
+                  Guardrails: {u.injectionBlocked} with AI instructions removed, {u.secretsMasked} with secrets hidden, {u.groundingFixed} corrected against the
+                  recording
+                </li>
+              </ul>
+            )}
+          </>
+        )}
+      </CardContent>
+    </Card>
+  )
+}
+
+function Stat({ label, value, note }: { label: string; value: string; note?: string }) {
+  return (
+    <div>
+      <p className="text-xs text-foreground-muted">{label}</p>
+      <p className="font-mono text-lg text-foreground">{value}</p>
+      {note && <p className="text-xs text-foreground-muted">{note}</p>}
+    </div>
   )
 }
