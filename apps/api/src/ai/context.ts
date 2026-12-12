@@ -240,6 +240,14 @@ export function errorSignature(logs: CapturedLog[], page?: PageContext): string 
  */
 export function safeFallback(logs: CapturedLog[], page?: PageContext): { title: string; description: string; steps: string[] } {
   const clean = (t: string) => redact(t).text
-  const basic = fallbackSummary(logs, page)
-  return { title: clean(fallbackTitle(logs, page)), description: clean(basic.description), steps: basic.steps.map(clean) }
+  // Mask each log line first, then build the text: shortening first could cut a token in half so
+  // the pattern no longer matches. The result is masked again as a backstop.
+  const masked = logs.map((l) => ({ ...l, message: clean(l.message) }))
+  const maskedPage = page?.url ? { ...page, url: clean(page.url) } : page
+  const basic = fallbackSummary(masked, maskedPage)
+  return {
+    title: clean(fallbackTitle(masked, maskedPage)),
+    description: clean(basic.description),
+    steps: basic.steps.map(clean),
+  }
 }
