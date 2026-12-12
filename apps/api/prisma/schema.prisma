@@ -34,6 +34,7 @@ model Workspace {
   members    Membership[]
   invites    Invite[]
   integrations Integration[]
+  aiCalls      AiCall[]
 
   @@map("workspaces")
 }
@@ -433,4 +434,33 @@ model ErrorEvent {
   @@index([createdAt])
   @@index([fingerprint, createdAt])
   @@map("error_events")
+}
+
+// One row per AI feature run (write-up, fix PR): for the usage view, cost and failure tracking.
+// No prompt text, no model answer, no personal data. See docs/AI.md.
+model AiCall {
+  id            String   @id @default(cuid())
+  workspaceId   String   @map("workspace_id")
+  userId        String?  @map("user_id")
+  reportId      String?  @map("report_id")
+  feature       String // writeup | fix
+  model         String?
+  promptVersion String   @map("prompt_version")
+  keySource     String   @map("key_source") // shared | own | none
+  outcome       String // ok | repaired | invalid_output | busy | timeout | key_rejected | error | no_models | off | capped | no_key | no_input
+  reason        String?
+  attempts      Int      @default(0)
+  latencyMs     Int      @default(0) @map("latency_ms")
+  inputTokens   Int      @default(0) @map("input_tokens")
+  outputTokens  Int      @default(0) @map("output_tokens")
+  costUsd       Float    @default(0) @map("cost_usd")
+  // Guardrail counts: injection patterns removed, secrets and personal data masked, grounding fixes
+  flags         String[] @default([])
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, createdAt])
+  @@index([createdAt])
+  @@map("ai_calls")
 }

@@ -131,7 +131,8 @@
         "example": "apps/api/.env.example",
         "patterns": [
           "process\\.env\\.([A-Z][A-Z0-9_]+)",
-          "config\\.get\\(\"([A-Z][A-Z0-9_]+)\""
+          "config\\.get\\(\"([A-Z][A-Z0-9_]+)\"",
+          "\\bnum\\(\"([A-Z][A-Z0-9_]+)\""
         ],
         "ignore": [
           "NODE_ENV",

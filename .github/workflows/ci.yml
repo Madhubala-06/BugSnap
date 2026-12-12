@@ -54,6 +54,9 @@ jobs:
       - name: Typecheck and tests
         working-directory: apps/api
         run: npx prisma generate && npx tsc --noEmit -p . && npm test
+      - name: AI evals (fake model, no network) must stay above the pass-rate gate
+        working-directory: apps/api
+        run: node evals/run.cjs --no-save --min=1
       - name: Migrations apply cleanly to an empty database
         working-directory: apps/api
         run: npx prisma migrate deploy

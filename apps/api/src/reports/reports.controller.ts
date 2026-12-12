@@ -66,10 +66,10 @@ export class ReportsController {
     return this.reports.attachMedia(auth.workspaceId, id, body ?? {})
   }
 
-  @RateLimit({ name: "ai", by: "workspace", limit: 40, windowSec: 3600 })
+  @RateLimit({ name: "ai", by: "user", limit: 20, windowSec: 3600 }, { name: "ai", by: "workspace", limit: 40, windowSec: 3600 })
   @Post(":id/analyze")
   analyze(@Auth() auth: AuthContext, @Param("id") id: string) {
-    return this.reports.analyzeAgain(auth.workspaceId, id)
+    return this.reports.analyzeAgain(auth.workspaceId, id, auth.userId)
   }
 
   @Get(":id/playwright")
