@@ -37,6 +37,10 @@ test("redact masks emails and card numbers but keeps timestamps and ids", () => 
 test("redactUrl hides secret query params and user:password", () => {
   assert.equal(redactUrl("https://u:p@shop.test/cb?code=abc&page=2"), "https://shop.test/cb?code=[hidden]&page=2")
   assert.equal(redactUrl("not a url"), "not a url")
+  // Redacting twice is stable (the AI answer is redacted after the evidence was).
+  const once = redact("Open https://shop.test/cart?session=abc123").text
+  assert.equal(redact(once).text, once)
+  assert.equal(once, "Open https://shop.test/cart?session=[hidden]")
 })
 
 test("screenInjection flags instructions aimed at an AI, not normal errors", () => {

@@ -53,8 +53,9 @@ function luhn(digits: string) {
 export function redactUrl(raw: string): string {
   try {
     const url = new URL(raw)
-    url.searchParams.forEach((_v, name) => {
-      if (SECRET_PARAM.test(name)) url.searchParams.set(name, "[hidden]")
+    url.searchParams.forEach((v, name) => {
+      // Already hidden (the text may be redacted twice): leave it, so "[hidden]" does not become "[hidden]]".
+      if (SECRET_PARAM.test(name) && !v.startsWith("[hidden")) url.searchParams.set(name, "[hidden]")
     })
     url.username = ""
     url.password = ""
