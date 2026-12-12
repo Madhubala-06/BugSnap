@@ -104,3 +104,13 @@ both folders (`src/assets` for imports in code, root `assets` for the toolbar ic
 **Rule added:** keep the icon in both folders (with a note explaining why); CI builds the extension from scratch and
 checks the two icon files are identical. Build checks should run on a clean checkout, not a warm cache.
 **Where:** `apps/extension/assets/README.md`, `.github/workflows/ci.yml`
+
+## 12. A local UI check pointed at the wrong API
+
+**What happened:** To check the AI screens, the agent ran `next start` on a build made earlier. `NEXT_PUBLIC_API_URL`
+is baked in at build time, so the page called an older API on another port, and the background server could not be
+stopped from the agent's shell afterwards.
+**Caught by:** the first browser check (requests went to the old API; the new endpoints were missing).
+**Rule added:** for local UI checks run `next dev` with `NEXT_PUBLIC_API_URL` set and its own `NEXT_DIST_DIR`, and start
+servers in a way the agent can stop again; never `next start` a build made for another API.
+**Where:** `apps/web/next.config.ts`, `docs/AI.md`

@@ -15,6 +15,7 @@ Before similar work, read [`docs/agent-mistakes.md`](docs/agent-mistakes.md): ev
 | `apps/api` | NestJS + Prisma (Postgres). One Vercel function (`api/index.js` → `src/server.ts`). |
 | `apps/api/src/<area>` | One folder per area: `auth`, `reports`, `integrations`, `ai`, `ai-fix`, `ci`, `ops`, `plans`, `account`, `teams`, `triage`, `widget`, `mcp`. |
 | `apps/api/test/*.test.cjs` | `node:test` tests. They import from `dist/`, so `npm test` builds first. |
+| `apps/api/evals/` | AI golden datasets and the eval runner (`npm run eval`). See [`docs/AI.md`](docs/AI.md). |
 | `apps/web` | Next.js 15 dashboard and landing page (App Router, Tailwind, Radix). |
 | `apps/extension` | Chrome extension (Plasmo, MV3): popup, background, offscreen recorder, content scripts. |
 | `action/` | GitHub Action "verify the fix" (`verify.mjs`, plain Node, no dependencies). |
@@ -28,7 +29,8 @@ pnpm --filter @bugsnap/api dev                 # API on :3001 (needs apps/api/.e
 pnpm --filter @bugsnap/web dev                 # web on :3002
 pnpm --filter @bugsnap/extension dev           # extension, load build/chrome-mv3-dev
 
-cd apps/api && npx tsc --noEmit -p . && npm test           # API typecheck + tests (31+ tests)
+cd apps/api && npx tsc --noEmit -p . && npm test           # API typecheck + tests (59+ tests)
+cd apps/api && npm run eval                                # AI evals, fake model, no network (CI gate)
 cd apps/web && npx tsc --noEmit -p .                       # web typecheck
 cd apps/extension && npx tsc --noEmit -p .                 # extension typecheck
 npx prettier@3.3.3 --write <file>                          # formatting (hooks do this for you)
@@ -52,6 +54,7 @@ cd apps/api && npx prisma migrate dev --name <what_changed> # new migration (loc
 - **Every API route needs a sign-in** (`AuthGuard`) unless marked `@Public()`. Roles: guest < member < admin < owner via `@MinRole()`. Checks live in the API, not only the UI.
 - **Workspace isolation:** every query filters by `auth.workspaceId`. Another workspace's report returns **404**, not 403. New endpoints get a test for this.
 - **Rate limits:** anything that sends email, calls AI, uploads or creates data gets `@RateLimit(...)` (`src/ops/rate-limit.ts`). Counters live in Postgres because serverless instances share nothing.
+- **AI** goes through `src/ai/` only: prompts in `prompts.ts` with a version (bump it when the text changes and run `npm run eval`), output checked by `schema.ts`, captured text cleaned by `guard.ts` before the model sees it, every run logged to `ai_calls`. Settings and kill switches live in `src/ai/config.ts`. New AI features get eval cases in `apps/api/evals/`. Details: [`docs/AI.md`](docs/AI.md).
 - **Plan limits** live in one place: `src/plans/plans.ts`. Do not hard-code limits elsewhere.
 - **Serverless side effects:** on Vercel the function can freeze right after the response. Anything the user expects to happen (Slack alert, issue sync, GitHub update) must be **awaited** with a short timeout before responding; only long AI jobs go to `waitUntil`. See mistake #1.
 - **External sync is idempotent:** compare with the source of truth (the tool's real state), never with our cached copy. See mistake #3.

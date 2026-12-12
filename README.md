@@ -7,7 +7,7 @@ Record a bug once. BugSnap captures the screen, clicks, console errors and faile
 ## Features
 
 - **Record once, get a full report.** Video, screenshots, console errors with stacks, failed requests with response bodies, clicks, field changes, page and browser details.
-- **AI write-up** (Google Gemini): title, steps, expected vs actual, severity and likely cause. Runs in the background, falls back across models when one is busy. 20 free write-ups per workspace per month on the shared key, unlimited with your own free key.
+- **AI write-up** (Google Gemini): title, steps, expected vs actual, severity and likely cause. Runs in the background, falls back across models when one is busy. 20 free write-ups per workspace per month on the shared key, unlimited with your own free key. Secrets and personal data are masked before anything reaches the model, captured text is treated as data (not instructions), and links or steps that are not in the recording are removed. See [`docs/AI.md`](docs/AI.md) for every AI feature, its guardrails, kill switches, usage view and evals.
 - **Works without AI too:** a plain description and steps are built from the timeline.
 - **Fix with AI:** one click copies a prompt for Cursor, Claude Code or Copilot with the exact errors, timeline and a regression test.
 - **Regression test:** a Playwright test generated from the recorded steps. It fails while the bug exists and passes once it is fixed.
@@ -77,7 +77,8 @@ Most of this code is written by AI coding agents and reviewed and tested by me. 
 ## Tests
 
 ```bash
-pnpm --filter @bugsnap/api test   # builds, then runs node:test (auth, upload checks, log digest, prompt helpers)
+pnpm --filter @bugsnap/api test   # builds, then runs node:test (auth, upload checks, log digest, AI guardrails and pipeline)
+pnpm --filter @bugsnap/api eval   # AI golden datasets with a fake model (add -- --real with GEMINI_API_KEY for the real one)
 ```
 
 ## Deploy (Vercel)
