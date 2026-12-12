@@ -12,7 +12,7 @@ import { del } from "@vercel/blob"
 import { waitUntil } from "@vercel/functions"
 import { aiOffReason } from "../ai/config"
 import type { AiOriginal } from "../ai/usage"
-import { errorSignature, fallbackSummary, fallbackTitle, isBlobUrl, isOwnUpload, summarizeLogs, type CapturedLog, type PageContext } from "../ai/context"
+import { errorSignature, safeFallback, isBlobUrl, isOwnUpload, summarizeLogs, type CapturedLog, type PageContext } from "../ai/context"
 
 export interface QuickReportInput {
   title?: string
@@ -99,7 +99,9 @@ export class ReportsService {
     const aiError = aiOff ?? undefined
     const runAi = Boolean(data.analyze) && !aiOff
 
-    const basic = analysis ? null : fallbackSummary(logs, page)
+    // No-AI title, description and steps, masked like what is sent to the model (safeFallback).
+    const fallback = safeFallback(logs, page)
+    const basic = analysis ? null : fallback
     const severity = (analysis?.severity?.toUpperCase() ?? data.severity ?? "MEDIUM") as Severity
     const host = hostOf(page?.url)
     const project = auth.projectId
@@ -115,7 +117,7 @@ export class ReportsService {
           reporterId: auth.userId,
           number,
           projectId: project?.id,
-          title: analysis?.title ?? data.title ?? noteTitle(data.userNote, logs) ?? fallbackTitle(logs, page),
+          title: analysis?.title ?? data.title ?? noteTitle(data.userNote, logs) ?? fallback.title,
           description: analysis?.description ?? data.description ?? basic?.description,
           stepsToReproduce: analysis?.steps ?? (data.stepsToReproduce?.length ? data.stepsToReproduce : basic?.steps) ?? [],
           expectedResult: analysis?.expected,
